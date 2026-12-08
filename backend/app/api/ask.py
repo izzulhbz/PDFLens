@@ -77,6 +77,10 @@ def providers() -> Response:
         gpu_ok, gpu_detail = router.ollama_gpu.availability()
     else:
         gpu_ok, gpu_detail = False, "Not configured (set OLLAMA_GPU_BASE_URL)"
+    if router.gpt_oss is not None:
+        gpt_oss_ok, gpt_oss_detail = router.gpt_oss.availability()
+    else:
+        gpt_oss_ok, gpt_oss_detail = False, "Not configured (set OLLAMA_GPU_BASE_URL)"
     ollama_ok, ollama_detail = router.ollama.availability()
     return jsonify(
         default=router.default,
@@ -86,6 +90,12 @@ def providers() -> Response:
                 "model": settings.anthropic_model,
                 "available": anthropic_ok,
                 "detail": anthropic_detail,
+            },
+            {
+                "name": "gpt_oss",
+                "model": settings.gpt_oss_model if router.gpt_oss else None,
+                "available": gpt_oss_ok,
+                "detail": gpt_oss_detail,
             },
             {
                 "name": "ollama_gpu",
@@ -112,7 +122,11 @@ def providers() -> Response:
 
 
 def _auto_detail(providers: list[tuple[str, bool]]) -> str:
-    """The order auto mode will try, e.g. "Anthropic, then Ollama"."""
+    """The order auto mode will try, e.g. "Anthropic, then Ollama".
+
+    gpt-oss isn't listed: auto mode only uses it when it's the user's
+    default model, which the frontend knows and this endpoint doesn't.
+    """
     usable = [name for name, ok in providers if ok]
     return ", then ".join(usable) if usable else "No provider available"
 

@@ -224,3 +224,65 @@ def test_unknown_preferred_model_is_rejected():
 
     with pytest.raises(ValueError, match="gpt"):
         router.generate("s", "u", "auto", prefer="gpt")
+
+
+# --- gpt-oss: selectable, and usable as the default, but never a fallback ------------------
+
+
+def make_four(*, gpt_oss_error=None, gpu_error=None, configured=True):
+    anthropic = ScriptedLLM("anthropic", "from claude")
+    gpu = ScriptedLLM("ollama_gpu", "from gpu", error=gpu_error)
+    oss = ScriptedLLM("gpt_oss", "from gpt-oss", error=gpt_oss_error)
+    ollama = ScriptedLLM("ollama", "from ollama")
+    router = LLMRouter(
+        anthropic,
+        ollama,
+        default="auto",
+        anthropic_configured=configured,
+        ollama_gpu=gpu,
+        gpt_oss=oss,
+    )
+    return router, oss
+
+
+def test_gpt_oss_can_be_chosen_explicitly():
+    router, oss = make_four()
+
+    answer = router.generate("s", "u", "gpt_oss")
+
+    assert (answer.text, answer.provider, answer.fell_back) == ("from gpt-oss", "gpt_oss", False)
+    assert len(oss.calls) == 1
+
+
+def test_gpt_oss_is_left_out_of_the_fallback_order():
+    router, oss = make_four(gpu_error=OUTAGE, configured=False)
+
+    assert router.auto_order() == ["ollama_gpu", "ollama"]  # no API key: no Anthropic
+    assert router.generate("s", "u").provider == "ollama"  # GPU down: gpt-oss not tried
+    assert oss.calls == []
+
+
+def test_gpt_oss_is_tried_first_when_it_is_the_default_model():
+    router, _ = make_four()
+
+    assert router.auto_order("gpt_oss") == ["gpt_oss", "anthropic", "ollama_gpu", "ollama"]
+    assert router.generate("s", "u", "auto", prefer="gpt_oss").provider == "gpt_oss"
+
+
+def test_a_failing_gpt_oss_default_falls_back_and_opens_its_own_breaker():
+    router, oss = make_four(gpt_oss_error=OUTAGE)
+
+    for _ in range(4):
+        assert router.generate("s", "u", "auto", prefer="gpt_oss").provider == "anthropic"
+
+    assert router.gpt_oss_breaker.state == "open"
+    assert router.gpu_breaker.state == "closed"
+    assert len(oss.calls) == 3  # the 4th question skipped it
+
+
+def test_requesting_gpt_oss_when_it_is_not_configured_fails_clearly():
+    router, _, _ = make_router()
+
+    assert "gpt_oss" not in router.auto_order("gpt_oss")
+    with pytest.raises(LLMError, match="gpt-oss is not configured"):
+        router.generate("s", "u", "gpt_oss")

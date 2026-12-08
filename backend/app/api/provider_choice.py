@@ -1,9 +1,9 @@
 """Reading the model choice sent with a question or summary request.
 
 {"provider"?, "prefer"?}
-- provider: anthropic, ollama_gpu, ollama or auto (the UI's "Default").
+- provider: anthropic, gpt_oss, ollama_gpu, ollama or auto (the UI's "Default").
 - prefer: the model auto mode tries first (the user's default model):
-  anthropic, ollama_gpu or ollama. Ignored for any other provider.
+  anthropic, gpt_oss, ollama_gpu or ollama. Ignored for any other provider.
 
 Both are checked against allowlists and anything else is a 400, so a
 client can't make the server call an arbitrary model or provider.

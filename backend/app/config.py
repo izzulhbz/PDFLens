@@ -18,7 +18,9 @@ MIN_SECRET_KEY_LENGTH = 32
 LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR"})
 # The provider names the API and LLM_PROVIDER accept. "mock" is deliberately
 # not one of them: the fake LLM exists only for tests and the evaluation.
-LLM_PROVIDERS = ("anthropic", "ollama_gpu", "ollama", "auto")
+LLM_PROVIDERS = ("anthropic", "gpt_oss", "ollama_gpu", "ollama", "auto")
+# How long gpt-oss reasons before it answers (Ollama's "think" levels).
+GPT_OSS_THINK_LEVELS = ("low", "medium", "high")
 _TRUE = frozenset({"1", "true", "yes", "on"})
 _FALSE = frozenset({"0", "false", "no", "off"})
 
@@ -48,7 +50,7 @@ class Settings:
     upload_dir: str = "uploads"
 
     # --- Answering questions ---
-    # Provider used when a request doesn't name one: anthropic, ollama or auto.
+    # Provider used when a request doesn't name one (one of LLM_PROVIDERS).
     llm_provider: str = "auto"
     # Empty means Anthropic is unavailable (auto mode then uses Ollama).
     anthropic_api_key: str = field(default="", repr=False)
@@ -65,6 +67,14 @@ class Settings:
     ollama_gpu_chat_model: str = "qwen2.5:7b"
     # Also how long auto mode waits before falling back to the CPU model.
     ollama_gpu_chat_timeout_seconds: float = 120.0
+    # Optional third local model ("gpt_oss"): OpenAI's open-weight reasoning
+    # model, served by the same host Ollama as ollama_gpu, so it is off
+    # whenever OLLAMA_GPU_BASE_URL is unset.
+    gpt_oss_model: str = "gpt-oss:20b"
+    # A 20B reasoning model thinks before it answers, so it gets longer.
+    gpt_oss_timeout_seconds: float = 300.0
+    # low / medium / high: more thinking is slower, and can be more accurate.
+    gpt_oss_think: str = "low"
     # How many chunks are retrieved and sent to the LLM per question.
     retrieval_top_k: int = 5
 
@@ -149,6 +159,11 @@ class Settings:
                     minimum=1,
                 )
             ),
+            gpt_oss_model=env.get("GPT_OSS_MODEL", "").strip() or cls.gpt_oss_model,
+            gpt_oss_timeout_seconds=float(
+                _int(env, "GPT_OSS_TIMEOUT_SECONDS", int(cls.gpt_oss_timeout_seconds), 1)
+            ),
+            gpt_oss_think=_choice(env, "GPT_OSS_THINK", cls.gpt_oss_think, GPT_OSS_THINK_LEVELS),
             retrieval_top_k=_int(env, "RETRIEVAL_TOP_K", cls.retrieval_top_k, minimum=1),
             rate_limit_ask=_rate_limit(env, "RATE_LIMIT_ASK", cls.rate_limit_ask),
             rate_limit_summary=_rate_limit(env, "RATE_LIMIT_SUMMARY", cls.rate_limit_summary),
@@ -196,6 +211,13 @@ def _int(env: Mapping[str, str], name: str, default: int, minimum: int = 0) -> i
     if number < minimum:
         raise ConfigError(f"{name} must be at least {minimum}.")
     return number
+
+
+def _choice(env: Mapping[str, str], name: str, default: str, allowed: tuple[str, ...]) -> str:
+    value = env.get(name, "").strip().lower() or default
+    if value not in allowed:
+        raise ConfigError(f"{name} must be one of {list(allowed)}.")
+    return value
 
 
 def _url(env: Mapping[str, str], name: str) -> str:

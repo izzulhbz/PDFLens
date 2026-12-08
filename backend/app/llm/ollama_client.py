@@ -1,9 +1,9 @@
 """Answers from a local Ollama model (POST /api/chat).
 
-The same client serves two providers: "ollama", the model in the Ollama
-container (CPU only), and "ollama_gpu", a model on an Ollama running
-natively on the host, where it can use the GPU. Only the name, server and
-model differ.
+The same client serves three providers: "ollama", the model in the Ollama
+container (CPU only), and "ollama_gpu" and "gpt_oss", models on an Ollama
+running natively on the host, where it can use the GPU. Only the name,
+server, model and (for the reasoning model gpt-oss) thinking level differ.
 """
 
 from typing import Any
@@ -14,6 +14,8 @@ from app.llm.base import JsonSchema, LLMError
 from app.ollama import has_model, list_models
 
 CONTEXT_TOKENS = 8192
+# Providers served by the host's Ollama, which should be using the GPU.
+HOST_GPU_PROVIDERS = frozenset({"ollama_gpu", "gpt_oss"})
 
 
 class OllamaClient:
@@ -24,12 +26,17 @@ class OllamaClient:
         *,
         timeout_seconds: float = 180.0,
         name: str = "ollama",
+        think: str | None = None,
     ) -> None:
         self.name = name
         self._client = client
         self._model = model
         # Generous: on a CPU, a local model can take a minute for a long answer.
         self._timeout = timeout_seconds
+        # Reasoning models only: how long to think first ("low", "medium",
+        # "high"). Ollama returns the reasoning in message.thinking, apart
+        # from the answer in message.content, so it never reaches the user.
+        self._think = think
 
     def generate(self, system: str, user: str, *, json_schema: JsonSchema | None = None) -> str:
         payload: dict[str, Any] = {
@@ -49,6 +56,8 @@ class OllamaClient:
                 {"role": "user", "content": user},
             ],
         }
+        if self._think is not None:
+            payload["think"] = self._think
         if json_schema is not None:
             # Structured output: Ollama constrains generation so the reply
             # is valid JSON of this shape, which small models otherwise get
@@ -84,7 +93,7 @@ class OllamaClient:
             return False, "Ollama unreachable"
         if not has_model(self._model, models):
             return False, f"Model {self._model} not pulled"
-        if self.name == "ollama_gpu" and self._loaded_on_cpu():
+        if self.name in HOST_GPU_PROVIDERS and self._loaded_on_cpu():
             return True, "Reachable, but running on the CPU (see the README to enable the GPU)"
         return True, "Reachable"
 

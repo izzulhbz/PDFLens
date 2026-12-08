@@ -1,5 +1,5 @@
 import {
-  MODEL_NAMES,
+  FALLBACK_ORDER,
   type ModelName,
   type ProviderInfo,
   type ProviderName,
@@ -9,6 +9,7 @@ import {
 export const PROVIDER_LABELS: Record<string, string> = {
   auto: "Default",
   anthropic: "Anthropic",
+  gpt_oss: "gpt-oss",
   ollama_gpu: "Ollama GPU",
   ollama: "Ollama",
   mock: "Mock",
@@ -17,7 +18,7 @@ export const PROVIDER_LABELS: Record<string, string> = {
 // The models, under a heading for where they run.
 const MODEL_GROUPS: { label: string; models: ModelName[] }[] = [
   { label: "Cloud LLM", models: ["anthropic"] },
-  { label: "Local LLM", models: ["ollama_gpu", "ollama"] },
+  { label: "Local LLM", models: ["gpt_oss", "ollama_gpu", "ollama"] },
 ];
 
 function info(providers: ProvidersResponse | null, name: string): ProviderInfo | undefined {
@@ -33,7 +34,7 @@ export function resolveDefault(
   providers: ProvidersResponse | null,
   defaultModel: ModelName,
 ): ModelName | null {
-  const order = [defaultModel, ...MODEL_NAMES.filter((m) => m !== defaultModel)];
+  const order = [defaultModel, ...FALLBACK_ORDER.filter((m) => m !== defaultModel)];
   return order.find((m) => info(providers, m)?.available) ?? null;
 }
 

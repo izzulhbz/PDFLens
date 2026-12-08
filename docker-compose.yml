@@ -99,6 +99,10 @@ services:
       OLLAMA_GPU_BASE_URL: ${OLLAMA_GPU_DOCKER_URL:-}
       OLLAMA_GPU_CHAT_MODEL: ${OLLAMA_GPU_CHAT_MODEL:-qwen2.5:7b}
       OLLAMA_GPU_CHAT_TIMEOUT_SECONDS: ${OLLAMA_GPU_CHAT_TIMEOUT_SECONDS:-120}
+      # Optional "gpt-oss" provider, on the same host Ollama (off with it).
+      GPT_OSS_MODEL: ${GPT_OSS_MODEL:-gpt-oss:20b}
+      GPT_OSS_TIMEOUT_SECONDS: ${GPT_OSS_TIMEOUT_SECONDS:-300}
+      GPT_OSS_THINK: ${GPT_OSS_THINK:-low}
       RETRIEVAL_TOP_K: ${RETRIEVAL_TOP_K:-5}
     extra_hosts:
       # Docker Desktop defines host.docker.internal already; this makes the

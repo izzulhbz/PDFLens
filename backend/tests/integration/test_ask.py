@@ -200,7 +200,13 @@ def test_ask_is_rate_limited_per_user(db_engine, test_database_url, upload_dir):
 
 
 def make_app_with(
-    test_database_url, upload_dir, anthropic, ollama=None, ollama_gpu=None, **overrides
+    test_database_url,
+    upload_dir,
+    anthropic,
+    ollama=None,
+    ollama_gpu=None,
+    gpt_oss=None,
+    **overrides,
 ):
     app = make_integration_app(
         test_database_url,
@@ -208,6 +214,7 @@ def make_app_with(
         anthropic_llm=anthropic,
         ollama_llm=ollama,
         ollama_gpu_llm=ollama_gpu,
+        gpt_oss_llm=gpt_oss,
         **overrides,
     )
     client = api_client(app)
@@ -266,9 +273,17 @@ def test_providers_endpoint_reports_availability(test_database_url, upload_dir, 
 
     assert body["default"] == "auto"
     status = {p["name"]: p["available"] for p in body["providers"]}
-    assert status == {"anthropic": False, "ollama_gpu": False, "ollama": True, "auto": True}
-    gpu = next(p for p in body["providers"] if p["name"] == "ollama_gpu")
-    assert gpu["detail"] == "Not configured (set OLLAMA_GPU_BASE_URL)"
+    assert status == {
+        "anthropic": False,
+        "gpt_oss": False,
+        "ollama_gpu": False,
+        "ollama": True,
+        "auto": True,
+    }
+    for name in ("ollama_gpu", "gpt_oss"):
+        local = next(p for p in body["providers"] if p["name"] == name)
+        assert local["detail"] == "Not configured (set OLLAMA_GPU_BASE_URL)"
+        assert local["model"] is None
     assert "sk-" not in str(body)  # nothing secret in the response
 
 
@@ -388,3 +403,58 @@ def test_preferred_model_outside_the_allowlist_is_400(client, lecture_id, prefer
 
     assert response.status_code == 400
     assert response.get_json()["error"]["code"] == "invalid_provider"
+
+
+# --- gpt-oss, the optional local reasoning model ------------------------------------------
+
+
+def test_gpt_oss_can_be_chosen_explicitly_and_is_audited(db_engine, test_database_url, upload_dir):
+    oss = ScriptedLLM("gpt_oss", "Reasoned answer [p. 2]")
+    client, document_id = make_app_with(
+        test_database_url, upload_dir, ScriptedLLM("anthropic"), gpt_oss=oss
+    )
+
+    body = ask(client, document_id, "What does HNSW build?", provider="gpt_oss").get_json()
+
+    assert (body["answer"], body["provider"]) == ("Reasoned answer [p. 2]", "gpt_oss")
+    # The CHECK constraint (migration 0007) accepts the new provider name.
+    assert audit_rows(db_engine)[0].provider == "gpt_oss"
+
+
+def test_default_uses_gpt_oss_when_it_is_the_preferred_model(
+    db_engine, test_database_url, upload_dir
+):
+    claude = ScriptedLLM("anthropic", "Claude answer [p. 2]")
+    oss = ScriptedLLM("gpt_oss", "Reasoned answer [p. 2]")
+    client, document_id = make_app_with(test_database_url, upload_dir, claude, gpt_oss=oss)
+
+    body = ask(
+        client, document_id, "What does HNSW build?", provider="auto", prefer="gpt_oss"
+    ).get_json()
+
+    assert body["provider"] == "gpt_oss"
+    assert claude.calls == []
+
+
+def test_choosing_gpt_oss_when_it_is_not_configured_is_503(client, lecture_id):
+    response = ask(client, lecture_id, "What does HNSW build?", provider="gpt_oss")
+
+    assert response.status_code == 503
+
+
+def test_providers_endpoint_reports_gpt_oss_but_not_in_the_auto_order(
+    test_database_url, upload_dir, db_engine
+):
+    client, _ = make_app_with(
+        test_database_url,
+        upload_dir,
+        ScriptedLLM("anthropic", available=False),
+        ScriptedLLM("ollama", available=True),
+        gpt_oss=ScriptedLLM("gpt_oss", available=True),
+    )
+
+    providers = {p["name"]: p for p in client.get("/api/providers").get_json()["providers"]}
+
+    assert providers["gpt_oss"]["available"] is True
+    assert providers["gpt_oss"]["model"] == "gpt-oss:20b"
+    assert providers["auto"]["detail"] == "Ollama"

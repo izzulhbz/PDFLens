@@ -69,7 +69,7 @@ from app.models import Document, DocumentStatus, User  # noqa: E402
 from app.rag.prompt import cited_pages  # noqa: E402
 from app.rag.qa import answer_question  # noqa: E402
 
-PROVIDERS = ("mock", "ollama", "ollama_gpu", "anthropic")
+PROVIDERS = ("mock", "ollama", "ollama_gpu", "gpt_oss", "anthropic")
 
 
 # --- Questions and scoring --------------------------------------------------------------
@@ -252,6 +252,22 @@ def build_models(provider: str) -> tuple[Embedder, LLMRouter, str]:
         gpu = OllamaClient(httpx.Client(base_url=gpu_url), gpu_model, name="ollama_gpu")
         router = LLMRouter(anthropic, ollama, default="ollama_gpu", ollama_gpu=gpu)
         return embedder, router, f"{embed_model} embeddings + {gpu_model} (GPU)"
+    if provider == "gpt_oss":
+        # Same host Ollama as ollama_gpu, a different (reasoning) model.
+        gpu_url = os.environ.get("OLLAMA_GPU_BASE_URL", "")
+        if not gpu_url:
+            raise SystemExit("--provider gpt_oss needs OLLAMA_GPU_BASE_URL (.env or shell).")
+        oss_model = os.environ.get("GPT_OSS_MODEL", "gpt-oss:20b")
+        think = os.environ.get("GPT_OSS_THINK", "low")
+        oss = OllamaClient(
+            httpx.Client(base_url=gpu_url),
+            oss_model,
+            timeout_seconds=float(os.environ.get("GPT_OSS_TIMEOUT_SECONDS", "300")),
+            name="gpt_oss",
+            think=think,
+        )
+        router = LLMRouter(anthropic, ollama, default="gpt_oss", gpt_oss=oss)
+        return embedder, router, f"{embed_model} embeddings + {oss_model} (think={think})"
     router = LLMRouter(anthropic, ollama, default="ollama", anthropic_configured=bool(api_key))
     return embedder, router, f"{embed_model} embeddings + {chat_model}"
 

@@ -147,7 +147,8 @@ export function SettingsPanel({ settings, onChange, providers, onClose, onLogout
           />
           <p className="hint">
             Used when a chat's model is set to Default. If it's unavailable or fails, Default
-            moves on to the next: Anthropic, then Ollama GPU, then Ollama.
+            moves on to the next: Anthropic, then Ollama GPU, then Ollama. gpt-oss is slow, so
+            Default only uses it when it's your default model.
           </p>
         </section>
 

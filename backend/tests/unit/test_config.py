@@ -124,3 +124,34 @@ def test_ollama_gpu_is_an_accepted_default_provider():
     settings = Settings.from_env({**VALID_ENV, "LLM_PROVIDER": "ollama_gpu"})
 
     assert settings.llm_provider == "ollama_gpu"
+
+
+def test_gpt_oss_defaults():
+    settings = Settings.from_env(VALID_ENV)
+
+    assert settings.gpt_oss_model == "gpt-oss:20b"
+    assert settings.gpt_oss_timeout_seconds == 300.0
+    assert settings.gpt_oss_think == "low"
+
+
+def test_gpt_oss_settings_come_from_the_environment():
+    settings = Settings.from_env(
+        {
+            **VALID_ENV,
+            "GPT_OSS_MODEL": "gpt-oss:120b",
+            "GPT_OSS_TIMEOUT_SECONDS": "600",
+            "GPT_OSS_THINK": " High ",
+            "LLM_PROVIDER": "gpt_oss",
+        }
+    )
+
+    assert settings.gpt_oss_model == "gpt-oss:120b"
+    assert settings.gpt_oss_timeout_seconds == 600.0
+    assert settings.gpt_oss_think == "high"
+    assert settings.llm_provider == "gpt_oss"
+
+
+@pytest.mark.parametrize("value", ["none", "max", "true"])
+def test_unknown_gpt_oss_think_level_is_rejected(value):
+    with pytest.raises(ConfigError, match="GPT_OSS_THINK"):
+        Settings.from_env({**VALID_ENV, "GPT_OSS_THINK": value})

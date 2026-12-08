@@ -191,3 +191,44 @@ def test_gpu_provider_is_simply_reachable_otherwise(size_vram):
     client = OllamaClient(gpu_server(size_vram), "qwen2.5:7b", name="ollama_gpu")
 
     assert client.availability() == (True, "Reachable")
+
+
+# --- gpt-oss: a reasoning model on the host Ollama -----------------------------------------
+
+
+def test_reasoning_level_is_sent_and_only_the_final_answer_is_returned():
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        message = {"role": "assistant", "thinking": "Let me look at p. 9...", "content": "A [p. 2]"}
+        return httpx.Response(200, json={"message": message})
+
+    client = OllamaClient(ollama(handler), "gpt-oss:20b", name="gpt_oss", think="low")
+
+    assert client.generate("s", "u") == "A [p. 2]"
+    assert sent[0]["think"] == "low"
+
+
+def test_models_without_a_reasoning_level_send_no_think_field():
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={"message": {"content": "A"}})
+
+    OllamaClient(ollama(handler), "llama3.2").generate("s", "u")
+
+    assert "think" not in sent[0]
+
+
+def test_gpt_oss_also_warns_when_it_is_running_on_the_cpu():
+    def handler(request):
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": "gpt-oss:20b"}]})
+        return httpx.Response(200, json={"models": [{"name": "gpt-oss:20b", "size_vram": 0}]})
+
+    ok, detail = OllamaClient(ollama(handler), "gpt-oss:20b", name="gpt_oss").availability()
+
+    assert ok is True
+    assert "running on the CPU" in detail

@@ -45,6 +45,7 @@ def create_app(
     anthropic_llm: LLMClient | None = None,
     ollama_llm: LLMClient | None = None,
     ollama_gpu_llm: LLMClient | None = None,
+    gpt_oss_llm: LLMClient | None = None,
 ) -> Flask:
     settings = settings or Settings.from_env()
     configure_logging(settings.log_level)
@@ -96,6 +97,7 @@ def create_app(
         # A fake passed in by tests counts as configured.
         anthropic_configured=anthropic_llm is not None or bool(settings.anthropic_api_key),
         ollama_gpu=ollama_gpu_llm or _ollama_gpu_client(settings),
+        gpt_oss=gpt_oss_llm or _gpt_oss_client(settings),
     )
 
     # Registered first, so its timer starts before every other hook runs and
@@ -108,16 +110,33 @@ def create_app(
     return app
 
 
+def _host_ollama_http(settings: Settings) -> httpx.Client:
+    """A client for the Ollama running natively on the host (it can use the GPU)."""
+    return httpx.Client(
+        base_url=settings.ollama_gpu_base_url, timeout=settings.ollama_health_timeout_seconds
+    )
+
+
 def _ollama_gpu_client(settings: Settings) -> OllamaClient | None:
     """The optional "ollama_gpu" provider, or None when OLLAMA_GPU_BASE_URL isn't set."""
     if not settings.ollama_gpu_base_url:
         return None
-    http = httpx.Client(
-        base_url=settings.ollama_gpu_base_url, timeout=settings.ollama_health_timeout_seconds
-    )
     return OllamaClient(
-        http,
+        _host_ollama_http(settings),
         settings.ollama_gpu_chat_model,
         timeout_seconds=settings.ollama_gpu_chat_timeout_seconds,
         name="ollama_gpu",
+    )
+
+
+def _gpt_oss_client(settings: Settings) -> OllamaClient | None:
+    """The optional "gpt_oss" provider, on the same host Ollama as "ollama_gpu"."""
+    if not settings.ollama_gpu_base_url:
+        return None
+    return OllamaClient(
+        _host_ollama_http(settings),
+        settings.gpt_oss_model,
+        timeout_seconds=settings.gpt_oss_timeout_seconds,
+        name="gpt_oss",
+        think=settings.gpt_oss_think,
     )

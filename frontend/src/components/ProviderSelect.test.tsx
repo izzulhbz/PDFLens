@@ -14,6 +14,13 @@ const anthropicUp: ProvidersResponse = {
     p.name === "anthropic" ? { ...p, available: true, detail: "Reachable" } : p,
   ),
 };
+// gpt-oss pulled and available; Anthropic still has no key.
+const gptOssUp: ProvidersResponse = {
+  ...providers,
+  providers: providers.providers.map((p) =>
+    p.name === "gpt_oss" ? { ...p, available: true, detail: "Reachable" } : p,
+  ),
+};
 
 describe("ProviderSelect", () => {
   it("groups models under Cloud LLM and Local LLM and disables unavailable ones", () => {
@@ -26,9 +33,19 @@ describe("ProviderSelect", () => {
     expect(anthropic.textContent).toContain("unavailable");
     expect(anthropic.title).toBe("No API key configured");
     expect(within(local).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "gpt-oss (gpt-oss:20b) - unavailable",
       "Ollama GPU (qwen2.5:7b)",
       "Ollama (llama3.2)",
     ]);
+  });
+
+  it("can pick gpt-oss directly once it's available", async () => {
+    const onChange = vi.fn();
+    render(<ProviderSelect providers={gptOssUp} value="auto" onChange={onChange} defaultModel="ollama" />);
+
+    await userEvent.selectOptions(screen.getByRole("combobox"), "gpt_oss");
+
+    expect(onChange).toHaveBeenCalledWith("gpt_oss");
   });
 
   it("names the default model in brackets after Default", () => {
@@ -58,6 +75,11 @@ describe("resolveDefault", () => {
     expect(resolveDefault(anthropicUp, "ollama")).toBe("ollama");
     expect(resolveDefault(providers, "anthropic")).toBe("ollama_gpu");
     expect(resolveDefault(null, "anthropic")).toBeNull();
+  });
+
+  it("uses gpt-oss only when it is the default model, never as a fallback", () => {
+    expect(resolveDefault(gptOssUp, "gpt_oss")).toBe("gpt_oss");
+    expect(resolveDefault(gptOssUp, "anthropic")).toBe("ollama_gpu");
   });
 });
 

@@ -217,6 +217,19 @@ def test_summary_by_ollama_gpu_is_saved_with_its_provider(db_engine, test_databa
     assert response.get_json()["provider"] == "ollama_gpu"
 
 
+def test_summary_by_gpt_oss_is_saved_with_its_provider(db_engine, test_database_url, upload_dir):
+    oss = ScriptedLLM("gpt_oss", json.dumps(GOOD_SUMMARY))
+    client = api_client(make_integration_app(test_database_url, upload_dir, gpt_oss_llm=oss))
+    register(client)
+    document_id = upload(client, LECTURE).get_json()["document"]["id"]
+
+    response = summarise(client, document_id, provider="gpt_oss")
+
+    # A 200 means it was saved: the summary_provider CHECK constraint accepts it.
+    assert response.status_code == 200
+    assert response.get_json()["provider"] == "gpt_oss"
+
+
 def test_summary_uses_the_preferred_model_for_default(db_engine, test_database_url, upload_dir):
     gpu = ScriptedLLM("ollama_gpu", json.dumps(GOOD_SUMMARY))
     claude = ScriptedLLM("anthropic", json.dumps(GOOD_SUMMARY))

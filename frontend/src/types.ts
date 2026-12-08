@@ -1,4 +1,5 @@
-// Shapes of the JSON the backend returns (see the API table in the README).
+// Shapes of the JSON the backend returns (each endpoint is documented at the
+// top of its module in backend/app/api/).
 
 export interface User {
   id: number;
@@ -20,10 +21,15 @@ export interface PdfDocument {
 
 // "auto" is shown as "Default": the user's default model, falling back to
 // the others. The rest are single models.
-export const PROVIDER_NAMES = ["auto", "anthropic", "ollama_gpu", "ollama"] as const;
+export const PROVIDER_NAMES = ["auto", "anthropic", "gpt_oss", "ollama_gpu", "ollama"] as const;
 export type ProviderName = (typeof PROVIDER_NAMES)[number];
-export const MODEL_NAMES = ["anthropic", "ollama_gpu", "ollama"] as const;
+export const MODEL_NAMES = ["anthropic", "gpt_oss", "ollama_gpu", "ollama"] as const;
 export type ModelName = (typeof MODEL_NAMES)[number];
+/**
+ * The order "Default" falls through after the user's default model, as the
+ * backend does. gpt-oss isn't in it: it's only used when it is the default.
+ */
+export const FALLBACK_ORDER: readonly ModelName[] = ["anthropic", "ollama_gpu", "ollama"];
 
 /** What a request asks for: a provider, and the model "auto" should try first. */
 export interface ModelChoice {
